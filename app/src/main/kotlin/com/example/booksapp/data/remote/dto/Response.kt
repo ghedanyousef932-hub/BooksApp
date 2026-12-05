@@ -35,13 +35,10 @@ data class BookDto(
 	@SerializedName("language")
 	val language: List<String>? = null
 ) {
-	// 🎨 Helper Properties ذكية جداً هتسهل عليك في الـ UI:
-
-	// رابط صورة غلاف الكتاب جاهز للعرض مباشرة بـ Coil
 	val coverUrl: String?
 		get() = coverI?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" }
 
-	// اسم أول مؤلف أو قيمة افتراضية
+
 	val displayAuthor: String
 		get() = authorName?.firstOrNull() ?: "Unknown Author"
 

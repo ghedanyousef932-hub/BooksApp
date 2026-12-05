@@ -56,13 +56,7 @@ class BooksRepository @Inject constructor(
          }
      }
 
-    suspend fun updateFavoriteStatus(id: String, isFavorite: Boolean) {
-        bookDao.updateFavoriteStatus(id, isFavorite)
-    }
 
-    suspend fun clearNonFavoriteBooks() {
-        bookDao.clearNonFavoriteBooks()
-    }
 
     private suspend fun mapResponseToEntities(response: BookSearchResponseDto): List<BookEntity> {
         // Keep previously favorited books marked when mapping API results.

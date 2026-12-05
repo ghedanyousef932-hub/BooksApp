@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.booksapp.data.local.entity.BookEntity
 import com.example.booksapp.data.repository.BooksRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,9 +51,12 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChange(newQuery: String) {
-        _uiState.update { it.copy(query = newQuery) }
-        if (newQuery.isBlank()) {
-            _uiState.update { it.copy(searchResults = emptyList(), errorMessage = null) }
+        _uiState.update { state ->
+            if (newQuery.isBlank()) {
+                state.copy(query = newQuery, searchResults = emptyList(), errorMessage = null)
+            } else {
+                state.copy(query = newQuery)
+            }
         }
     }
 
@@ -60,66 +64,28 @@ class SearchViewModel @Inject constructor(
         val currentQuery = _uiState.value.query.trim()
         if (currentQuery.isEmpty()) return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            try {
-                val results = booksRepository.searchBooks(query = currentQuery)
-                _uiState.update { it.copy(searchResults = results) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "حدث خطأ أثناء البحث") }
-            } finally {
-                _uiState.update { it.copy(isLoading = false) }
-            }
+        launchWithLoading("حدث خطأ أثناء البحث") {
+            val results = booksRepository.searchBooks(query = currentQuery)
+            _uiState.update { it.copy(searchResults = results) }
         }
     }
 
     fun loadDiscoverBooks() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            try {
-                val topRated = booksRepository.getTopRatedBooks()
-                _uiState.update { it.copy(topRatedBooks = topRated) }
-
-                val newRelease = booksRepository.getNewReleaseBooks()
-                _uiState.update { it.copy(newReleaseBooks = newRelease) }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "تعذر تحميل قوائم الكتب") }
-            } finally {
-                _uiState.update { it.copy(isLoading = false) }
+        launchWithLoading("تعذر تحميل قوائم الكتب") {
+            val topRated = booksRepository.getTopRatedBooks()
+            val newRelease = booksRepository.getNewReleaseBooks()
+            _uiState.update {
+                it.copy(
+                    topRatedBooks = topRated,
+                    newReleaseBooks = newRelease
+                )
             }
         }
     }
 
     fun toggleFavorite(book: BookEntity) {
         viewModelScope.launch {
-            // Repository already toggles isfavorite in the database
-            // After toggle, refresh all affected lists from the database
             booksRepository.toggleFavorite(book)
-            // Refresh search results list
-            val updatedSearchResults = updateFavoriteInList(
-                _uiState.value.searchResults,
-                book.id,
-                !book.isfavorite  // Repository already flipped it, so get the new value
-            )
-            // Refresh top rated books list
-            val updatedTopRated = updateFavoriteInList(
-                _uiState.value.topRatedBooks,
-                book.id,
-                !book.isfavorite
-            )
-            // Refresh new release books list
-            val updatedNewRelease = updateFavoriteInList(
-                _uiState.value.newReleaseBooks,
-                book.id,
-                !book.isfavorite
-            )
-            _uiState.update { state ->
-                state.copy(
-                    searchResults = updatedSearchResults,
-                    topRatedBooks = updatedTopRated,
-                    newReleaseBooks = updatedNewRelease
-                )
-            }
         }
     }
 
@@ -131,26 +97,29 @@ class SearchViewModel @Inject constructor(
             booksRepository.cacheBook(book)
         }
     }
+
+    private fun launchWithLoading(
+        defaultError: String,
+        block: suspend () -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.message ?: defaultError) }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
     private fun syncFavorites(
         books: List<BookEntity>,
         favoriteIds: Set<String>
     ): List<BookEntity> = books.map { book ->
         book.copy(isfavorite = favoriteIds.contains(book.id))
-    }
-
-    private fun updateFavoriteInList(
-        books: List<BookEntity>,
-        bookId: String,
-        isFavorite: Boolean
-    ): List<BookEntity> {
-        val updatedList = mutableListOf<BookEntity>()
-        for (item in books) {
-            if (item.id == bookId) {
-                updatedList.add(item.copy(isfavorite = isFavorite))
-            } else {
-                updatedList.add(item)
-            }
-        }
-        return updatedList
     }
 }
